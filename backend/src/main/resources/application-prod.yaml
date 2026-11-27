@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+  jpa:
+    show-sql: false
+
+app:
+  cors:
+    allowed-origin: ${CORS_ALLOWED_ORIGIN}
+  security:
+    jwt-secret: ${JWT_SECRET}
+    store-pin-hash: ${APP_STORE_PIN_HASH}

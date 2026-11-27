@@ -1,0 +1,16 @@
+spring:
+  application:
+    name: store-inventory-api
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  servlet:
+    multipart:
+      max-file-size: 256KB
+      max-request-size: 256KB
+
+server:
+  port: ${PORT:8080}
