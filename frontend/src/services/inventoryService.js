@@ -1,6 +1,6 @@
 import imageCompression from 'browser-image-compression';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { inventoryDb, buildSearchText } from '../db/inventorydb';
+import { inventoryDb, buildSearchText } from '../db/inventoryDb';
 import { apiRequest } from './apiClient';
 
 const MAX_UPLOAD_BYTES = 150 * 1024;
@@ -78,6 +78,8 @@ export async function saveProduct(input) {
       bulkPrice: normalizePrice(v.bulkPrice),
       expiryDate: input.perishable ? normalizeOptionalString(v.expiryDate) : null,
       sortOrder: v.sortOrder != null ? Number(v.sortOrder) : idx + 1,
+      outOfStock: Boolean(v.outOfStock),
+      stockQuantity: normalizePrice(v.stockQuantity),
       updatedAt: now,
       deletedAt: v.deletedAt || null,
     };
@@ -141,6 +143,8 @@ export async function quickUpdateProductVariants(productId, variantUpdates) {
         bulkLabel: patch.bulkLabel !== undefined ? normalizeOptionalString(patch.bulkLabel) : v.bulkLabel,
         bulkPrice: patch.bulkPrice !== undefined ? normalizePrice(patch.bulkPrice) : v.bulkPrice,
         expiryDate: patch.expiryDate !== undefined ? normalizeOptionalString(patch.expiryDate) : v.expiryDate,
+        outOfStock: patch.outOfStock !== undefined ? Boolean(patch.outOfStock) : Boolean(v.outOfStock),
+        stockQuantity: patch.stockQuantity !== undefined ? normalizePrice(patch.stockQuantity) : (v.stockQuantity ?? null),
         updatedAt: now,
       };
     });
@@ -443,4 +447,101 @@ export function usePendingSyncCount() {
     ]);
     return productJobs + imageJobs;
   }, []);
+}
+
+/**
+ * One-tap counter action: marks a variant out of stock or restocked
+ * (optionally updating stockQuantity and/or expiryDate at the same time).
+ */
+export async function setVariantStockStatus(productId, variantId, { outOfStock, stockQuantity, expiryDate } = {}) {
+  const patch = { id: variantId };
+  if (outOfStock !== undefined) patch.outOfStock = Boolean(outOfStock);
+  if (stockQuantity !== undefined) patch.stockQuantity = stockQuantity;
+  if (expiryDate !== undefined) patch.expiryDate = expiryDate;
+  return quickUpdateProductVariants(productId, [patch]);
+}
+
+/**
+ * Reactive list of every variant currently marked out of stock,
+ * sorted by category then product name for easy wholesale market runs.
+ */
+export function useOutOfStockVariants() {
+  return useLiveQuery(async () => {
+    const all = await inventoryDb.products.toArray();
+    const results = [];
+
+    for (const product of all) {
+      if (product.deletedAt) continue;
+      for (const variant of product.variants || []) {
+        if (variant.deletedAt || !variant.outOfStock) continue;
+        results.push({
+          productId: product.id,
+          productName: product.name,
+          brand: product.brand,
+          category: product.category,
+          variantId: variant.id,
+          variantLabel: variant.label,
+          price: variant.price,
+          bulkLabel: variant.bulkLabel,
+          bulkPrice: variant.bulkPrice,
+          stockQuantity: variant.stockQuantity ?? null,
+          expiryDate: variant.expiryDate ?? null,
+        });
+      }
+    }
+
+    return results.sort(
+      (a, b) =>
+        a.category.localeCompare(b.category) ||
+        a.productName.localeCompare(b.productName) ||
+        a.variantLabel.localeCompare(b.variantLabel)
+    );
+  }, []);
+}
+
+const CATEGORY_TITLES = {
+  PROVISIONS: 'Provisions',
+  SOFT_DRINKS: 'Soft Drinks',
+  ALCOHOL: 'Alcohol',
+  OTHER: 'Other',
+};
+
+/**
+ * Formats out-of-stock variants into a clean, readable WhatsApp market list.
+ */
+export function formatWhatsAppRestockList(items, storeName = "Rose's Store") {
+  if (!items || items.length === 0) return '';
+
+  const dateStr = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(new Date());
+
+  const grouped = new Map();
+  for (const item of items) {
+    const key = item.category || 'OTHER';
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(item);
+  }
+
+  const lines = [`*${storeName} — Market Restock List (${dateStr})*`, ''];
+  for (const [category, groupItems] of grouped.entries()) {
+    lines.push(`*${CATEGORY_TITLES[category] || category}*`);
+    for (const item of groupItems) {
+      const variantPart = item.variantLabel && item.variantLabel !== 'Standard'
+        ? ` (${item.variantLabel})`
+        : '';
+      const bulkPart = item.bulkLabel ? ` — ${item.bulkLabel}` : '';
+      lines.push(`- ${item.productName}${variantPart}${bulkPart}`);
+    }
+    lines.push('');
+  }
+
+  lines.push(`Total items: ${items.length}`);
+  return lines.join('\n').trim();
+}
+
+export function buildWhatsAppShareUrl(formattedText) {
+  return `https://wa.me/?text=${encodeURIComponent(formattedText)}`;
 }

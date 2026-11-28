@@ -144,6 +144,8 @@ public class SyncService {
         variant.setSortOrder(dto.sortOrder());
         variant.setUpdatedAt(serverNow);
         variant.setDeletedAt(dto.deletedAt());
+        variant.setOutOfStock(dto.outOfStock());
+        variant.setStockQuantity(dto.stockQuantity());
         return variant;
     }
 
@@ -179,6 +181,8 @@ public class SyncService {
                 existingVariant.setSortOrder(vDto.sortOrder());
                 existingVariant.setDeletedAt(vDto.deletedAt());
                 existingVariant.setUpdatedAt(serverNow);
+                existingVariant.setOutOfStock(vDto.outOfStock());
+                existingVariant.setStockQuantity(vDto.stockQuantity());
                 anyChanged = true;
             }
         }
@@ -196,6 +200,8 @@ public class SyncService {
                         v.getBulkPrice(),
                         v.getExpiryDate(),
                         v.getSortOrder(),
+                        v.isOutOfStock(),
+                        v.getStockQuantity(),
                         v.getUpdatedAt(),
                         v.getDeletedAt()
                 ))

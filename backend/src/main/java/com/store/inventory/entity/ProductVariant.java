@@ -41,6 +41,12 @@ public class ProductVariant {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    @Column(name = "out_of_stock", nullable = false)
+    private boolean outOfStock;
+
+    @Column(name = "stock_quantity")
+    private Integer stockQuantity;
+
     public ProductVariant() {}
 
     public UUID getId() { return id; }
@@ -72,4 +78,10 @@ public class ProductVariant {
 
     public Instant getDeletedAt() { return deletedAt; }
     public void setDeletedAt(Instant deletedAt) { this.deletedAt = deletedAt; }
+
+    public boolean isOutOfStock() { return outOfStock; }
+    public void setOutOfStock(boolean outOfStock) { this.outOfStock = outOfStock; }
+
+    public Integer getStockQuantity() { return stockQuantity; }
+    public void setStockQuantity(Integer stockQuantity) { this.stockQuantity = stockQuantity; }
 }

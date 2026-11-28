@@ -1,4 +1,4 @@
-import { inventoryDb } from '../db/inventorydb';
+import { inventoryDb } from '../db/inventoryDb';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
 const TOKEN_STORAGE_KEY = 'roses_store_jwt';

@@ -27,6 +27,11 @@ public record VariantSyncDto(
 
         short sortOrder,
 
+        boolean outOfStock,
+
+        @Min(value = 0, message = "Stock quantity must be a non-negative whole number")
+        Integer stockQuantity,
+
         @NotNull(message = "Variant updatedAt timestamp is required")
         Instant updatedAt,
 

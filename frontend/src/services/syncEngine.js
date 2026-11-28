@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { inventoryDb, buildSearchText } from '../db/inventorydb';
+import { inventoryDb, buildSearchText } from '../db/inventoryDb';
 import { ApiError, apiRequest, isAuthenticated, subscribeAuthChange } from './apiClient';
 import { registerMutationListener } from './inventoryService';
 
@@ -50,6 +50,8 @@ function toProductSyncDto(product) {
       bulkPrice: v.bulkPrice ?? null,
       expiryDate: v.expiryDate ?? null,
       sortOrder: v.sortOrder ?? 0,
+      outOfStock: Boolean(v.outOfStock),
+      stockQuantity: v.stockQuantity ?? null,
       updatedAt: v.updatedAt,
       deletedAt: v.deletedAt ?? null,
     })),
