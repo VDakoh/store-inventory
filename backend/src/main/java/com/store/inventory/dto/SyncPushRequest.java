@@ -6,6 +6,5 @@ import java.util.List;
 
 public record SyncPushRequest(
         @NotNull(message = "Products list is required")
-        @Valid
-        List<ProductSyncDto> products
+        List<@Valid ProductSyncDto> products
 ) {}

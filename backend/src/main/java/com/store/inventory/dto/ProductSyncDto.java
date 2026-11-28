@@ -31,6 +31,5 @@ public record ProductSyncDto(
         Instant deletedAt,
 
         @NotNull(message = "Variants list is required")
-        @Valid
-        List<VariantSyncDto> variants
+        List<@Valid VariantSyncDto> variants
 ) {}

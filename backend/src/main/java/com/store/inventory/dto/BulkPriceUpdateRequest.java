@@ -6,6 +6,5 @@ import java.util.List;
 
 public record BulkPriceUpdateRequest(
         @NotEmpty(message = "At least one price update is required")
-        @Valid
-        List<BulkPriceUpdateItem> updates
+        List<@Valid BulkPriceUpdateItem> updates
 ) {}
