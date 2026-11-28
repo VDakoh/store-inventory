@@ -1,0 +1,160 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background-color: #faf6f4;
+  color: #23191b;
+}
+
+.harness-page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+}
+
+.harness-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.harness-title {
+  margin: 0;
+  font-size: 22px;
+}
+
+.harness-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-pill {
+  padding: 6px 12px;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid #e8ddd8;
+  background-color: #ffffff;
+}
+
+.status-synced {
+  background-color: #ecfdf5;
+  color: #166534;
+  border-color: #86efac;
+}
+
+.status-syncing {
+  background-color: #fffbeb;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+.status-offline,
+.status-error {
+  background-color: #fef2f2;
+  color: #991b1b;
+  border-color: #fca5a5;
+}
+
+.harness-card {
+  background-color: #ffffff;
+  border: 1px solid #e8ddd8;
+  border-radius: 14px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.harness-card h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.harness-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.harness-input {
+  padding: 10px 12px;
+  border: 1px solid #d4c3bc;
+  border-radius: 10px;
+  font-size: 16px;
+  background-color: #ffffff;
+  color: #23191b;
+  flex: 1;
+  min-width: 150px;
+}
+
+.harness-btn {
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: none;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  background-color: #943f4d;
+  color: #ffffff;
+}
+
+.harness-btn-secondary {
+  background-color: #f5ede9;
+  color: #23191b;
+  border: 1px solid #e8ddd8;
+}
+
+.harness-meta {
+  font-size: 13px;
+  color: #655456;
+  margin: 8px 0 0;
+}
+
+.harness-error {
+  color: #991b1b;
+  background-color: #fef2f2;
+  border: 1px solid #fca5a5;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  margin-top: 10px;
+}
+
+.product-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.product-item {
+  border: 1px solid #e8ddd8;
+  border-radius: 12px;
+  padding: 12px;
+  background-color: #ffffff;
+}
+
+.product-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.variant-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid #f5ede9;
+  font-size: 14px;
+}

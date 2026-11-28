@@ -1,122 +1,190 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useEffect, useState } from 'react';
+import {
+  clearAuthSession,
+  isAuthenticated,
+  subscribeAuthChange,
+  unlockStoreWithPin,
+} from './services/apiClient';
+import {
+  quickUpdateProductVariants,
+  saveProduct,
+  softDeleteProduct,
+  useProducts,
+} from './services/inventoryService';
+import { startSyncEngine, useSyncStatus } from './services/syncEngine';
+import './styles/devHarness.css';
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+  const [authed, setAuthed] = useState(() => isAuthenticated());
+  const [pin, setPin] = useState('123456');
+  const [authError, setAuthError] = useState(null);
+
+  const [search, setSearch] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newBrand, setNewBrand] = useState('');
+  const [newPrice, setNewPrice] = useState('500');
+
+  const products = useProducts({ search }) ?? [];
+  const { status, error, pendingCount, lastSyncedAt, triggerSync } = useSyncStatus();
+
+  useEffect(() => {
+    startSyncEngine();
+    return subscribeAuthChange(setAuthed);
+  }, []);
+
+  async function handleUnlock(e) {
+    e.preventDefault();
+    setAuthError(null);
+    try {
+      await unlockStoreWithPin(pin);
+    } catch (err) {
+      setAuthError(err.message);
+    }
+  }
+
+  async function handleAddOfflineTestProduct(e) {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    await saveProduct({
+      brand: newBrand,
+      name: newName,
+      category: 'PROVISIONS',
+      perishable: false,
+      variants: [
+        {
+          label: 'Standard',
+          price: Number.parseInt(newPrice, 10) || 0,
+          bulkLabel: 'Pack (12)',
+          bulkPrice: (Number.parseInt(newPrice, 10) || 0) * 11,
+          sortOrder: 1,
+        },
+      ],
+    });
+    setNewName('');
+    setNewBrand('');
+  }
+
+  async function handleBumpPrice(product, variant) {
+    await quickUpdateProductVariants(product.id, [
+      { id: variant.id, price: variant.price + 50 },
+    ]);
+  }
+
+  if (!authed) {
+    return (
+      <main className="harness-page">
+        <section className="harness-card">
+          <h2>Phase 4 Test Harness — Unlock Store</h2>
+          <form className="harness-row" onSubmit={handleUnlock}>
+            <input
+              className="harness-input"
+              type="password"
+              inputMode="numeric"
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              placeholder="Enter 6-digit PIN (dev: 123456)"
+            />
+            <button className="harness-btn" type="submit">
+              Unlock
+            </button>
+          </form>
+          {authError && <p className="harness-error">{authError}</p>}
+        </section>
+      </main>
+    );
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    <main className="harness-page">
+      <header className="harness-header">
+        <h1 className="harness-title">Phase 4 Offline Engine Harness</h1>
+        <div className="harness-badges">
+          <span className={`status-pill status-${status}`}>Status: {status}</span>
+          <span className="status-pill">Pending Queue: {pendingCount}</span>
+          <button className="harness-btn harness-btn-secondary" onClick={triggerSync}>
+            Sync Now
+          </button>
+          <button className="harness-btn harness-btn-secondary" onClick={clearAuthSession}>
+            Lock
+          </button>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
+      </header>
+
+      <p className="harness-meta">
+        Last synced: {lastSyncedAt ? new Date(lastSyncedAt).toLocaleString('en-GB') : 'Never'}
+      </p>
+      {error && <p className="harness-error">Sync error: {error}</p>}
+
+      <section className="harness-card">
+        <h2>Add Product (Works Offline &amp; Online)</h2>
+        <form className="harness-row" onSubmit={handleAddOfflineTestProduct}>
+          <input
+            className="harness-input"
+            value={newBrand}
+            onChange={(e) => setNewBrand(e.target.value)}
+            placeholder="Brand (e.g. Golden Morn)"
+          />
+          <input
+            className="harness-input"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Product name *"
+            required
+          />
+          <input
+            className="harness-input"
+            type="number"
+            value={newPrice}
+            onChange={(e) => setNewPrice(e.target.value)}
+            placeholder="Price (₦)"
+          />
+          <button className="harness-btn" type="submit">
+            Save Locally
+          </button>
+        </form>
       </section>
 
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
+      <section className="harness-card">
+        <h2>Instant IndexedDB Search ({products.length} items)</h2>
+        <input
+          className="harness-input"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Try typing: indomie onion, hollandia 1l, pure..."
+        />
       </section>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+      <section className="product-list">
+        {products.map((product) => (
+          <article key={product.id} className="product-item">
+            <div className="product-item-top">
+              <strong>
+                {product.name} {product.brand ? `(${product.brand})` : ''}
+              </strong>
+              <button
+                className="harness-btn harness-btn-secondary"
+                onClick={() => softDeleteProduct(product.id)}
+              >
+                Soft Delete
+              </button>
+            </div>
+            {product.variants.map((variant) => (
+              <div key={variant.id} className="variant-row">
+                <span>
+                  {variant.label} — <strong>₦{variant.price.toLocaleString()}</strong>
+                  {variant.bulkPrice != null && ` (${variant.bulkLabel}: ₦${variant.bulkPrice.toLocaleString()})`}
+                </span>
+                <button
+                  className="harness-btn harness-btn-secondary"
+                  onClick={() => handleBumpPrice(product, variant)}
+                >
+                  +₦50
+                </button>
+              </div>
+            ))}
+          </article>
+        ))}
+      </section>
+    </main>
+  );
 }
-
-export default App
