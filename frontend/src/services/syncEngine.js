@@ -7,9 +7,10 @@ import { registerMutationListener } from './inventoryService';
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const MUTATION_DEBOUNCE_MS = 1200;
 const RETRY_DELAYS_MS = [3000, 8000, 20000];
+const CURRENT_SYNC_SCHEMA_VERSION = 2;
 
 const state = {
-  status: navigator.onLine ? 'synced' : 'offline', // 'synced' | 'syncing' | 'offline' | 'error'
+  status: navigator.onLine ? 'synced' : 'offline',
   lastError: null,
   isSyncing: false,
   retryAttempt: 0,
@@ -76,6 +77,8 @@ function fromServerProduct(dto) {
       bulkPrice: v.bulkPrice ?? null,
       expiryDate: v.expiryDate ?? null,
       sortOrder: v.sortOrder ?? 0,
+      outOfStock: Boolean(v.outOfStock),
+      stockQuantity: v.stockQuantity ?? null,
       updatedAt: v.updatedAt,
       deletedAt: v.deletedAt ?? null,
     })),
@@ -84,14 +87,10 @@ function fromServerProduct(dto) {
   return record;
 }
 
-/**
- * Step 1 of sync pipeline: Push all queued local product creates/edits/deletes.
- */
 async function pushQueuedProducts() {
   const queuedJobs = await inventoryDb.syncQueue.orderBy('queueId').toArray();
   if (queuedJobs.length === 0) return;
 
-  // Map each productId to the highest queueId captured before the network call
   const capturedQueueIdByProduct = new Map();
   for (const job of queuedJobs) {
     capturedQueueIdByProduct.set(job.productId, job.queueId);
@@ -116,8 +115,6 @@ async function pushQueuedProducts() {
     (pushResponse.products || []).map((dto) => [dto.id, fromServerProduct(dto)])
   );
 
-  // Race-safe commit: only clear queue jobs and overwrite IndexedDB for products
-  // that did NOT receive a newer local edit while the HTTP request was in flight.
   await inventoryDb.transaction('rw', inventoryDb.products, inventoryDb.syncQueue, async () => {
     for (const [productId, capturedQueueId] of capturedQueueIdByProduct.entries()) {
       const newerJob = await inventoryDb.syncQueue
@@ -127,7 +124,6 @@ async function pushQueuedProducts() {
         .first();
 
       if (newerJob) {
-        // Delete only the older pushed jobs; leave newerJob for the next sync cycle
         await inventoryDb.syncQueue
           .where('productId')
           .equals(productId)
@@ -145,23 +141,27 @@ async function pushQueuedProducts() {
   });
 }
 
-/**
- * Step 2 of sync pipeline: Push all queued compressed image uploads and deletes.
- */
 async function pushQueuedImages() {
   const imageJobs = await inventoryDb.imageQueue.toArray();
   if (imageJobs.length === 0) return;
 
   for (const job of imageJobs) {
-    if (job.action === 'UPLOAD' && job.blob) {
+    if (job.action === 'UPLOAD' && (job.bytes || job.blob)) {
+      const contentType = job.contentType || 'image/jpeg';
+      const uploadBlob = job.bytes
+        ? new Blob([job.bytes], { type: contentType })
+        : job.blob;
+      const ext = contentType === 'image/webp' ? 'webp' : contentType === 'image/png' ? 'png' : 'jpg';
+
       const formData = new FormData();
-      const ext = job.contentType === 'image/jpeg' ? 'jpg' : job.contentType === 'image/png' ? 'png' : 'webp';
-      formData.append('file', job.blob, `${job.productId}.${ext}`);
+      formData.append('file', uploadBlob, `${job.productId}.${ext}`);
 
       const uploadResp = await apiRequest(`/api/products/${job.productId}/image`, {
         method: 'PUT',
         body: formData,
       });
+
+      const storedBytes = job.bytes || (await uploadBlob.arrayBuffer());
 
       await inventoryDb.transaction(
         'rw',
@@ -170,13 +170,13 @@ async function pushQueuedImages() {
         inventoryDb.imageQueue,
         async () => {
           const currentJob = await inventoryDb.imageQueue.get(job.productId);
-          // Only remove if user didn't replace the photo while uploading
           if (currentJob && currentJob.createdAt === job.createdAt) {
             await inventoryDb.imageQueue.delete(job.productId);
             await inventoryDb.localImages.put({
               productId: job.productId,
               imageVersion: uploadResp.imageVersion,
-              blob: job.blob,
+              bytes: storedBytes,
+              contentType,
               updatedAt: uploadResp.updatedAt,
             });
           }
@@ -211,13 +211,15 @@ async function pushQueuedImages() {
   }
 }
 
-/**
- * Step 3 & 4 of sync pipeline: Pull server deltas (?since=lastSyncedAt),
- * merge safely into IndexedDB, and persist the new serverTime cursor.
- */
 async function pullServerDeltas() {
-  const lastSyncMeta = await inventoryDb.meta.get('lastSyncedAt');
-  const since = lastSyncMeta?.value || null;
+  const [lastSyncMeta, schemaMeta] = await Promise.all([
+    inventoryDb.meta.get('lastSyncedAt'),
+    inventoryDb.meta.get('syncSchemaVersion'),
+  ]);
+
+  // Force one clean full pull whenever sync schema upgrades (e.g., V2 stock columns)
+  const needsFullRefresh = schemaMeta?.value !== CURRENT_SYNC_SCHEMA_VERSION;
+  const since = needsFullRefresh ? null : lastSyncMeta?.value || null;
   const query = since ? `?since=${encodeURIComponent(since)}` : '';
 
   const pullResponse = await apiRequest(`/api/sync${query}`, { method: 'GET' });
@@ -235,7 +237,6 @@ async function pullServerDeltas() {
       );
 
       for (const incoming of incomingProducts) {
-        // Never clobber a product that still has an unpushed local change
         if (pendingProductIds.has(incoming.id)) {
           continue;
         }
@@ -248,10 +249,10 @@ async function pullServerDeltas() {
       }
 
       if (pullResponse.serverTime) {
-        await inventoryDb.meta.put({
-          key: 'lastSyncedAt',
-          value: pullResponse.serverTime,
-        });
+        await inventoryDb.meta.bulkPut([
+          { key: 'lastSyncedAt', value: pullResponse.serverTime },
+          { key: 'syncSchemaVersion', value: CURRENT_SYNC_SCHEMA_VERSION },
+        ]);
       }
     }
   );
@@ -259,7 +260,6 @@ async function pullServerDeltas() {
 
 function isRetryableError(err) {
   if (!(err instanceof ApiError)) {
-    // TypeError / network failure (server unreachable or cold-starting)
     return true;
   }
   return err.status === 408 || err.status === 429 || err.status >= 500;
@@ -277,10 +277,6 @@ function scheduleRetry() {
   }, delay);
 }
 
-/**
- * Runs one full offline-first sync cycle:
- * Push Products -> Push Images -> Pull Deltas -> Update lastSyncedAt.
- */
 export function runSync({ fromRetry = false } = {}) {
   if (!navigator.onLine) {
     setState({ status: 'offline', lastError: null, isSyncing: false });
@@ -312,7 +308,6 @@ export function runSync({ fromRetry = false } = {}) {
       state.retryAttempt = 0;
       setState({ status: 'synced', lastError: null, isSyncing: false });
 
-      // If more local edits arrived mid-sync, run one quick follow-up pass
       const remaining = await inventoryDb.syncQueue.count();
       if (remaining > 0 && navigator.onLine) {
         scheduleDebouncedSync();
@@ -362,9 +357,6 @@ function handleVisibilityChange() {
   }
 }
 
-/**
- * Starts all lifecycle sync listeners once at app boot.
- */
 export function startSyncEngine() {
   if (state.started) return;
   state.started = true;
@@ -387,7 +379,6 @@ export function startSyncEngine() {
     }
   }, FIVE_MINUTES_MS);
 
-  // Trigger initial sync on launch
   if (isAuthenticated()) {
     runSync();
   }
@@ -404,10 +395,6 @@ export function stopSyncEngine() {
   document.removeEventListener('visibilitychange', handleVisibilityChange);
 }
 
-/**
- * Clean React status hook exposing live sync status, pending count,
- * lastSyncedAt timestamp, error message, and manual triggerSync().
- */
 export function useSyncStatus() {
   const [syncState, setSyncState] = useState({
     status: state.status,

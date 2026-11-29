@@ -1,190 +1,149 @@
 import { useEffect, useState } from 'react';
+import { Bell, ClipboardList, LayoutGrid, Plus } from 'lucide-react';
+import PinUnlockScreen from './components/PinUnlockScreen';
+import QuickEditSheet from './components/QuickEditSheet';
+import SyncStatusPill from './components/SyncStatusPill';
+import CatalogPage from './pages/CatalogPage';
+import ExpiryPage from './pages/ExpiryPage';
+import ProductFormPage from './pages/ProductFormPage';
+import RestockPage from './pages/RestockPage';
+import { isAuthenticated, subscribeAuthChange } from './services/apiClient';
 import {
-  clearAuthSession,
-  isAuthenticated,
-  subscribeAuthChange,
-  unlockStoreWithPin,
-} from './services/apiClient';
-import {
-  quickUpdateProductVariants,
-  saveProduct,
-  softDeleteProduct,
-  useProducts,
+  useExpiringVariants,
+  useOutOfStockVariants,
 } from './services/inventoryService';
-import { startSyncEngine, useSyncStatus } from './services/syncEngine';
-import './styles/devHarness.css';
+import { startSyncEngine } from './services/syncEngine';
 
 export default function App() {
   const [authed, setAuthed] = useState(() => isAuthenticated());
-  const [pin, setPin] = useState('123456');
-  const [authError, setAuthError] = useState(null);
+  const [activeView, setActiveView] = useState('items'); // 'items' | 'expiring' | 'restock' | 'form'
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [editingProduct, setEditingProduct] = useState(null);
 
-  const [search, setSearch] = useState('');
-  const [newName, setNewName] = useState('');
-  const [newBrand, setNewBrand] = useState('');
-  const [newPrice, setNewPrice] = useState('500');
-
-  const products = useProducts({ search }) ?? [];
-  const { status, error, pendingCount, lastSyncedAt, triggerSync } = useSyncStatus();
+  const urgentExpiring14d = useExpiringVariants(14) ?? [];
+  const outOfStockItems = useOutOfStockVariants() ?? [];
 
   useEffect(() => {
     startSyncEngine();
     return subscribeAuthChange(setAuthed);
   }, []);
 
-  async function handleUnlock(e) {
-    e.preventDefault();
-    setAuthError(null);
-    try {
-      await unlockStoreWithPin(pin);
-    } catch (err) {
-      setAuthError(err.message);
-    }
-  }
-
-  async function handleAddOfflineTestProduct(e) {
-    e.preventDefault();
-    if (!newName.trim()) return;
-    await saveProduct({
-      brand: newBrand,
-      name: newName,
-      category: 'PROVISIONS',
-      perishable: false,
-      variants: [
-        {
-          label: 'Standard',
-          price: Number.parseInt(newPrice, 10) || 0,
-          bulkLabel: 'Pack (12)',
-          bulkPrice: (Number.parseInt(newPrice, 10) || 0) * 11,
-          sortOrder: 1,
-        },
-      ],
-    });
-    setNewName('');
-    setNewBrand('');
-  }
-
-  async function handleBumpPrice(product, variant) {
-    await quickUpdateProductVariants(product.id, [
-      { id: variant.id, price: variant.price + 50 },
-    ]);
-  }
-
   if (!authed) {
-    return (
-      <main className="harness-page">
-        <section className="harness-card">
-          <h2>Phase 4 Test Harness — Unlock Store</h2>
-          <form className="harness-row" onSubmit={handleUnlock}>
-            <input
-              className="harness-input"
-              type="password"
-              inputMode="numeric"
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              placeholder="Enter 6-digit PIN (dev: 123456)"
-            />
-            <button className="harness-btn" type="submit">
-              Unlock
-            </button>
-          </form>
-          {authError && <p className="harness-error">{authError}</p>}
-        </section>
-      </main>
-    );
+    return <PinUnlockScreen />;
+  }
+
+  function openNewItemForm() {
+    setSelectedProduct(null);
+    setEditingProduct(null);
+    setActiveView('form');
+  }
+
+  function openEditItemForm(product) {
+    setSelectedProduct(null);
+    setEditingProduct(product);
+    setActiveView('form');
+  }
+
+  function closeForm() {
+    setEditingProduct(null);
+    setActiveView('items');
   }
 
   return (
-    <main className="harness-page">
-      <header className="harness-header">
-        <h1 className="harness-title">Phase 4 Offline Engine Harness</h1>
-        <div className="harness-badges">
-          <span className={`status-pill status-${status}`}>Status: {status}</span>
-          <span className="status-pill">Pending Queue: {pendingCount}</span>
-          <button className="harness-btn harness-btn-secondary" onClick={triggerSync}>
-            Sync Now
-          </button>
-          <button className="harness-btn harness-btn-secondary" onClick={clearAuthSession}>
-            Lock
-          </button>
-        </div>
-      </header>
+    <div className="app-shell">
+      {activeView !== 'form' && (
+        <header className="app-header">
+          <h1 className="app-brand-title">Rose&apos;s Store</h1>
 
-      <p className="harness-meta">
-        Last synced: {lastSyncedAt ? new Date(lastSyncedAt).toLocaleString('en-GB') : 'Never'}
-      </p>
-      {error && <p className="harness-error">Sync error: {error}</p>}
-
-      <section className="harness-card">
-        <h2>Add Product (Works Offline &amp; Online)</h2>
-        <form className="harness-row" onSubmit={handleAddOfflineTestProduct}>
-          <input
-            className="harness-input"
-            value={newBrand}
-            onChange={(e) => setNewBrand(e.target.value)}
-            placeholder="Brand (e.g. Golden Morn)"
-          />
-          <input
-            className="harness-input"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="Product name *"
-            required
-          />
-          <input
-            className="harness-input"
-            type="number"
-            value={newPrice}
-            onChange={(e) => setNewPrice(e.target.value)}
-            placeholder="Price (₦)"
-          />
-          <button className="harness-btn" type="submit">
-            Save Locally
-          </button>
-        </form>
-      </section>
-
-      <section className="harness-card">
-        <h2>Instant IndexedDB Search ({products.length} items)</h2>
-        <input
-          className="harness-input"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Try typing: indomie onion, hollandia 1l, pure..."
-        />
-      </section>
-
-      <section className="product-list">
-        {products.map((product) => (
-          <article key={product.id} className="product-item">
-            <div className="product-item-top">
-              <strong>
-                {product.name} {product.brand ? `(${product.brand})` : ''}
-              </strong>
-              <button
-                className="harness-btn harness-btn-secondary"
-                onClick={() => softDeleteProduct(product.id)}
-              >
-                Soft Delete
-              </button>
-            </div>
-            {product.variants.map((variant) => (
-              <div key={variant.id} className="variant-row">
-                <span>
-                  {variant.label} — <strong>₦{variant.price.toLocaleString()}</strong>
-                  {variant.bulkPrice != null && ` (${variant.bulkLabel}: ₦${variant.bulkPrice.toLocaleString()})`}
+          <div className="app-header-actions">
+            <button
+              type="button"
+              className={`header-restock-btn ${activeView === 'restock' ? 'active' : ''}`}
+              onClick={() => setActiveView(activeView === 'restock' ? 'items' : 'restock')}
+              aria-label="Open Market Restock List"
+            >
+              <ClipboardList size={16} />
+              <span>Restock</span>
+              {outOfStockItems.length > 0 && (
+                <span className="header-restock-count tabular-nums">
+                  {outOfStockItems.length}
                 </span>
-                <button
-                  className="harness-btn harness-btn-secondary"
-                  onClick={() => handleBumpPrice(product, variant)}
-                >
-                  +₦50
-                </button>
-              </div>
-            ))}
-          </article>
-        ))}
-      </section>
-    </main>
+              )}
+            </button>
+
+            <SyncStatusPill />
+          </div>
+        </header>
+      )}
+
+      <main className={`app-main ${activeView === 'form' ? 'no-bottom-nav' : ''}`}>
+        {activeView === 'items' && (
+          <CatalogPage
+            onSelectProduct={setSelectedProduct}
+            onOpenAdd={openNewItemForm}
+          />
+        )}
+
+        {activeView === 'expiring' && <ExpiryPage />}
+
+        {activeView === 'restock' && <RestockPage />}
+
+        {activeView === 'form' && (
+          <ProductFormPage
+            key={editingProduct?.id || 'new'}
+            existingProduct={editingProduct}
+            onDone={closeForm}
+            onCancel={closeForm}
+          />
+        )}
+      </main>
+
+      {activeView !== 'form' && (
+        <nav className="bottom-nav" aria-label="Main navigation">
+          <button
+            type="button"
+            className={`nav-tab ${activeView === 'items' ? 'active' : ''}`}
+            onClick={() => setActiveView('items')}
+          >
+            <span className="nav-icon-wrap">
+              <LayoutGrid size={22} />
+            </span>
+            <span>Items</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-tab ${activeView === 'expiring' ? 'active' : ''}`}
+            onClick={() => setActiveView('expiring')}
+          >
+            <span className="nav-icon-wrap">
+              <Bell size={22} />
+              {urgentExpiring14d.length > 0 && (
+                <span className="nav-badge tabular-nums">{urgentExpiring14d.length}</span>
+              )}
+            </span>
+            <span>Expiring</span>
+          </button>
+
+          <button
+            type="button"
+            className="nav-add-btn"
+            onClick={openNewItemForm}
+          >
+            <Plus size={20} strokeWidth={2.5} />
+            <span>Add</span>
+          </button>
+        </nav>
+      )}
+
+      {selectedProduct && (
+        <QuickEditSheet
+          key={selectedProduct.id}
+          product={selectedProduct}
+          onClose={() => setSelectedProduct(null)}
+          onEditFull={openEditItemForm}
+        />
+      )}
+    </div>
   );
 }

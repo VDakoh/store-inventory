@@ -4,12 +4,10 @@ import { inventoryDb, buildSearchText } from '../db/inventoryDb';
 import { apiRequest } from './apiClient';
 
 const MAX_UPLOAD_BYTES = 150 * 1024;
+const SKIP_COMPRESS_BYTES = 45 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/webp', 'image/png']);
 let onLocalMutationCallback = null;
 
-/**
- * Allows syncEngine to register a debounced background sync trigger
- * whenever local data changes, without creating circular imports.
- */
 export function registerMutationListener(callback) {
   onLocalMutationCallback = callback;
 }
@@ -24,7 +22,6 @@ function generateUuid() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-  // Fallback RFC4122 v4 UUID
   return '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) =>
     (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)
   );
@@ -42,10 +39,6 @@ function normalizePrice(value) {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }
 
-/**
- * Deduplicates pending syncQueue entries for the same productId so rapid
- * offline edits collapse into one clean upsert/delete job.
- */
 async function enqueueProductJob(productId, action, timestamp) {
   await inventoryDb.syncQueue.where('productId').equals(productId).delete();
   await inventoryDb.syncQueue.add({
@@ -55,10 +48,6 @@ async function enqueueProductJob(productId, action, timestamp) {
   });
 }
 
-/**
- * Creates or updates a product and its variants locally in IndexedDB,
- * then enqueues an UPSERT_PRODUCT sync job atomically.
- */
 export async function saveProduct(input) {
   const now = new Date().toISOString();
   const productId = input.id || generateUuid();
@@ -85,7 +74,6 @@ export async function saveProduct(input) {
     };
   });
 
-  // Preserve soft-deleted tombstones for any previously existing variants removed in the edit form
   const incomingIds = new Set(incomingVariants.map((v) => v.id));
   for (const [oldId, oldVariant] of existingVariantsMap.entries()) {
     if (!incomingIds.has(oldId)) {
@@ -119,10 +107,6 @@ export async function saveProduct(input) {
   return productRecord;
 }
 
-/**
- * Fast counter update: modifies single/bulk prices (and optional expiry)
- * for one or more variants of a single product.
- */
 export async function quickUpdateProductVariants(productId, variantUpdates) {
   const now = new Date().toISOString();
   const updatesById = new Map(variantUpdates.map((u) => [u.id, u]));
@@ -144,7 +128,8 @@ export async function quickUpdateProductVariants(productId, variantUpdates) {
         bulkPrice: patch.bulkPrice !== undefined ? normalizePrice(patch.bulkPrice) : v.bulkPrice,
         expiryDate: patch.expiryDate !== undefined ? normalizeOptionalString(patch.expiryDate) : v.expiryDate,
         outOfStock: patch.outOfStock !== undefined ? Boolean(patch.outOfStock) : Boolean(v.outOfStock),
-        stockQuantity: patch.stockQuantity !== undefined ? normalizePrice(patch.stockQuantity) : (v.stockQuantity ?? null),
+        stockQuantity:
+          patch.stockQuantity !== undefined ? normalizePrice(patch.stockQuantity) : (v.stockQuantity ?? null),
         updatedAt: now,
       };
     });
@@ -164,11 +149,6 @@ export async function quickUpdateProductVariants(productId, variantUpdates) {
   return updatedRecord;
 }
 
-/**
- * Desktop Bulk Editor helper: updates multiple variants across any number
- * of products in a single offline-safe IndexedDB transaction.
- * Each update item: { productId, variantId, price?, bulkLabel?, bulkPrice? }
- */
 export async function bulkUpdatePricesLocally(updates) {
   const now = new Date().toISOString();
   const groupedByProduct = new Map();
@@ -212,9 +192,6 @@ export async function bulkUpdatePricesLocally(updates) {
   notifyLocalMutation();
 }
 
-/**
- * Soft-deletes a product locally so offline phones know to remove it on delta sync.
- */
 export async function softDeleteProduct(productId) {
   const now = new Date().toISOString();
 
@@ -250,56 +227,86 @@ export async function softDeleteProduct(productId) {
 }
 
 /**
- * Compresses a picked photo to <= 50KB WebP (with JPEG fallback for Safari),
- * saves an immediate local preview Blob, and queues the upload for background sync.
+ * Compresses large photos once into a compact JPEG ArrayBuffer.
+ * Never bloats photos that are already <= 45 KB or smaller than the re-encoded output.
  */
-export async function queueProductImageUpload(productId, rawFile) {
-  let compressed = await imageCompression(rawFile, {
+export async function prepareProductImage(rawFile) {
+  const originalSize = rawFile.size;
+  const originalType = (rawFile.type || '').toLowerCase();
+
+  if (originalSize <= SKIP_COMPRESS_BYTES && ALLOWED_IMAGE_TYPES.has(originalType)) {
+    return {
+      bytes: await rawFile.arrayBuffer(),
+      contentType: originalType,
+      size: originalSize,
+      originalSize,
+      wasCompressed: false,
+    };
+  }
+
+  const compressed = await imageCompression(rawFile, {
     maxWidthOrHeight: 400,
     maxSizeMB: 0.05,
-    fileType: 'image/webp',
+    initialQuality: 0.78,
+    fileType: 'image/jpeg',
     useWebWorker: true,
   });
 
-  // Safari canvas fallback guard: if WebP encoding fell back to oversized PNG, compress as JPEG
-  if (compressed.size > MAX_UPLOAD_BYTES || !['image/webp', 'image/jpeg', 'image/png'].includes(compressed.type)) {
-    compressed = await imageCompression(rawFile, {
-      maxWidthOrHeight: 400,
-      maxSizeMB: 0.05,
-      fileType: 'image/jpeg',
-      useWebWorker: true,
-    });
+  let chosen = compressed;
+  if (
+    compressed.size >= originalSize &&
+    originalSize <= MAX_UPLOAD_BYTES &&
+    ALLOWED_IMAGE_TYPES.has(originalType)
+  ) {
+    chosen = rawFile;
   }
 
-  if (compressed.size > MAX_UPLOAD_BYTES) {
-    throw new Error('Compressed image still exceeds 150 KB. Please pick a smaller image.');
+  if (chosen.size > MAX_UPLOAD_BYTES) {
+    throw new Error('Image still exceeds 150 KB after compression. Please pick a smaller image.');
   }
+
+  return {
+    bytes: await chosen.arrayBuffer(),
+    contentType: (chosen.type || 'image/jpeg').toLowerCase(),
+    size: chosen.size,
+    originalSize,
+    wasCompressed: chosen !== rawFile && chosen.size < originalSize,
+  };
+}
+
+/**
+ * Stores raw ArrayBuffer bytes in IndexedDB (avoids Safari Private Mode Blob UnknownError)
+ * and queues the upload for background sync.
+ */
+export async function queueProductImageUpload(productId, preparedOrFile) {
+  const prepared =
+    preparedOrFile && preparedOrFile.bytes instanceof ArrayBuffer
+      ? preparedOrFile
+      : await prepareProductImage(preparedOrFile);
 
   const now = new Date().toISOString();
 
   await inventoryDb.transaction('rw', inventoryDb.localImages, inventoryDb.imageQueue, async () => {
     await inventoryDb.localImages.put({
       productId,
-      imageVersion: -1, // -1 marks a local pre-upload preview
-      blob: compressed,
+      imageVersion: -1,
+      bytes: prepared.bytes,
+      contentType: prepared.contentType,
       updatedAt: now,
     });
     await inventoryDb.imageQueue.put({
       productId,
-      blob: compressed,
-      contentType: compressed.type,
+      bytes: prepared.bytes,
+      contentType: prepared.contentType,
       action: 'UPLOAD',
       createdAt: now,
     });
   });
 
   notifyLocalMutation();
-  return compressed;
+  return prepared;
 }
 
-/**
- * Removes a product image locally and queues a DELETE request for background sync.
- */
 export async function queueProductImageDelete(productId) {
   const now = new Date().toISOString();
 
@@ -320,7 +327,7 @@ export async function queueProductImageDelete(productId) {
       await inventoryDb.localImages.delete(productId);
       await inventoryDb.imageQueue.put({
         productId,
-        blob: null,
+        bytes: null,
         contentType: null,
         action: 'DELETE',
         createdAt: now,
@@ -331,42 +338,55 @@ export async function queueProductImageDelete(productId) {
   notifyLocalMutation();
 }
 
-/**
- * Resolves a product image Blob offline-first:
- * 1. Returns cached/preview Blob from IndexedDB immediately if version matches.
- * 2. Otherwise fetches lazily via authenticated request and caches for offline reuse.
- */
+function recordToBlob(record) {
+  if (!record) return null;
+  if (record.bytes) {
+    return new Blob([record.bytes], { type: record.contentType || 'image/jpeg' });
+  }
+  if (record.blob instanceof Blob) {
+    return record.blob;
+  }
+  return null;
+}
+
 export async function getProductImageBlob(productId, imageVersion) {
   const cached = await inventoryDb.localImages.get(productId);
   if (cached && (cached.imageVersion === -1 || cached.imageVersion === imageVersion)) {
-    return cached.blob;
+    return recordToBlob(cached);
   }
 
   if (!imageVersion || !navigator.onLine) {
-    return cached?.blob || null;
+    return recordToBlob(cached);
   }
 
   try {
     const blob = await apiRequest(`/api/products/${productId}/image?v=${imageVersion}`);
     if (blob instanceof Blob) {
+      const bytes = await blob.arrayBuffer();
+      const contentType = blob.type || 'image/jpeg';
       await inventoryDb.localImages.put({
         productId,
         imageVersion,
-        blob,
+        bytes,
+        contentType,
         updatedAt: new Date().toISOString(),
       });
-      return blob;
+      return new Blob([bytes], { type: contentType });
     }
   } catch {
-    // Graceful fallback: never crash UI or show broken images offline
+    // Graceful fallback: never show broken images offline
   }
 
   return null;
 }
 
-/* ============================================================================
- * Reactive Dexie Hooks (Used directly by React components)
- * ============================================================================ */
+export async function setVariantStockStatus(productId, variantId, { outOfStock, stockQuantity, expiryDate } = {}) {
+  const patch = { id: variantId };
+  if (outOfStock !== undefined) patch.outOfStock = Boolean(outOfStock);
+  if (stockQuantity !== undefined) patch.stockQuantity = stockQuantity;
+  if (expiryDate !== undefined) patch.expiryDate = expiryDate;
+  return quickUpdateProductVariants(productId, [patch]);
+}
 
 export function useProducts({ search = '', category = 'ALL', brand = 'ALL' } = {}) {
   return useLiveQuery(async () => {
@@ -439,32 +459,6 @@ export function useExpiringVariants(withinDays = 60) {
   }, [withinDays]);
 }
 
-export function usePendingSyncCount() {
-  return useLiveQuery(async () => {
-    const [productJobs, imageJobs] = await Promise.all([
-      inventoryDb.syncQueue.count(),
-      inventoryDb.imageQueue.count(),
-    ]);
-    return productJobs + imageJobs;
-  }, []);
-}
-
-/**
- * One-tap counter action: marks a variant out of stock or restocked
- * (optionally updating stockQuantity and/or expiryDate at the same time).
- */
-export async function setVariantStockStatus(productId, variantId, { outOfStock, stockQuantity, expiryDate } = {}) {
-  const patch = { id: variantId };
-  if (outOfStock !== undefined) patch.outOfStock = Boolean(outOfStock);
-  if (stockQuantity !== undefined) patch.stockQuantity = stockQuantity;
-  if (expiryDate !== undefined) patch.expiryDate = expiryDate;
-  return quickUpdateProductVariants(productId, [patch]);
-}
-
-/**
- * Reactive list of every variant currently marked out of stock,
- * sorted by category then product name for easy wholesale market runs.
- */
 export function useOutOfStockVariants() {
   return useLiveQuery(async () => {
     const all = await inventoryDb.products.toArray();
@@ -499,6 +493,16 @@ export function useOutOfStockVariants() {
   }, []);
 }
 
+export function usePendingSyncCount() {
+  return useLiveQuery(async () => {
+    const [productJobs, imageJobs] = await Promise.all([
+      inventoryDb.syncQueue.count(),
+      inventoryDb.imageQueue.count(),
+    ]);
+    return productJobs + imageJobs;
+  }, []);
+}
+
 const CATEGORY_TITLES = {
   PROVISIONS: 'Provisions',
   SOFT_DRINKS: 'Soft Drinks',
@@ -506,9 +510,6 @@ const CATEGORY_TITLES = {
   OTHER: 'Other',
 };
 
-/**
- * Formats out-of-stock variants into a clean, readable WhatsApp market list.
- */
 export function formatWhatsAppRestockList(items, storeName = "Rose's Store") {
   if (!items || items.length === 0) return '';
 
@@ -529,9 +530,10 @@ export function formatWhatsAppRestockList(items, storeName = "Rose's Store") {
   for (const [category, groupItems] of grouped.entries()) {
     lines.push(`*${CATEGORY_TITLES[category] || category}*`);
     for (const item of groupItems) {
-      const variantPart = item.variantLabel && item.variantLabel !== 'Standard'
-        ? ` (${item.variantLabel})`
-        : '';
+      const variantPart =
+        item.variantLabel && item.variantLabel !== 'Standard'
+          ? ` (${item.variantLabel})`
+          : '';
       const bulkPart = item.bulkLabel ? ` — ${item.bulkLabel}` : '';
       lines.push(`- ${item.productName}${variantPart}${bulkPart}`);
     }

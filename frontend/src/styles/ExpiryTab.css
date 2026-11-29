@@ -1,0 +1,249 @@
+.expiry-header-band {
+  background-color: var(--bg-blush-header);
+  padding: var(--space-5) var(--space-4) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.expiry-page-title {
+  margin: 0 0 var(--space-4);
+  font-size: 24px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.expiry-summary-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.expiry-summary-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 8px 4px;
+  background: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.expiry-summary-tab.active {
+  border-bottom-color: var(--accent-primary);
+}
+
+.expiry-content {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.expiry-section-title {
+  margin: 0 0 var(--space-3);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+
+.expiry-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.expiry-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-left-width: 5px;
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-card);
+}
+
+.expiry-card.tone-danger {
+  border-left-color: var(--status-danger-border);
+}
+
+.expiry-card.tone-warning {
+  border-left-color: var(--status-warning-border);
+}
+
+.expiry-card.tone-neutral {
+  border-left-color: var(--accent-metallic);
+}
+
+.expiry-card-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.expiry-card-icon.tone-danger {
+  color: var(--status-danger-solid);
+}
+
+.expiry-card-icon.tone-warning {
+  color: var(--status-warning-solid);
+}
+
+.expiry-card-icon.tone-neutral {
+  color: var(--text-secondary);
+}
+
+.expiry-card-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.expiry-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.expiry-item-name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.expiry-status-badge {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.expiry-status-badge.tone-danger {
+  background-color: var(--status-danger-solid);
+  color: var(--text-inverse);
+}
+
+.expiry-status-badge.tone-warning {
+  background-color: var(--status-warning-solid);
+  color: var(--text-inverse);
+}
+
+.expiry-status-badge.tone-neutral {
+  background-color: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+}
+
+.expiry-date-subtext {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.expiry-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-3);
+}
+
+.restocked-outline-btn {
+  min-height: 38px;
+  padding: 6px 18px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--status-danger-solid);
+  background-color: var(--bg-surface);
+  color: var(--status-danger-solid);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.restocked-outline-btn.tone-warning,
+.restocked-outline-btn.tone-neutral {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.restocked-outline-btn:active {
+  background-color: var(--bg-peach-soft);
+}
+
+/* Restock / Market List View */
+.restock-actions-bar {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) 0;
+}
+
+.whatsapp-btn {
+  min-height: var(--touch-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  border: none;
+  background-color: var(--accent-primary);
+  color: var(--text-inverse);
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.copy-list-btn {
+  min-height: var(--touch-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.restock-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-card);
+}
+
+.restock-card-info {
+  min-width: 0;
+}
+
+.restock-card-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.restock-card-meta {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}

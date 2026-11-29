@@ -1,0 +1,119 @@
+:root {
+  /* 60% Surfaces (Warm Peach-Tinted Neutrals) */
+  --bg-canvas: #faf6f4;
+  --bg-surface: #ffffff;
+  --bg-surface-subtle: #f5ede9;
+  --bg-peach-soft: #fdece4;
+  --bg-blush-header: #f8e9e3;
+  --bg-chip-inactive: #f0e7e3;
+
+  /* 30% Structure & Text (High-Contrast Warm Neutrals) */
+  --border-subtle: #e8ddd8;
+  --border-strong: #d4c3bc;
+  --text-primary: #23191b;
+  --text-secondary: #655456;
+  --text-muted: #8a7879;
+  --text-inverse: #ffffff;
+
+  /* 10% Brand Accents (Burnished Rose Gold + Optional Lilac Cameo) */
+  --accent-primary: #943f4d;
+  --accent-primary-hover: #7c333f;
+  --accent-primary-soft: #f9e6e9;
+  --accent-metallic: #c98c7c;
+  --accent-handle: #e7b5a5;
+  --accent-lilac-bg: #f4eefa;
+  --accent-lilac-text: #5b3e80;
+
+  /* Semantic Statuses (Soft pills + Solid high-contrast alert badges) */
+  --status-danger-solid: #c81e1e;
+  --status-danger-bg: #fef2f2;
+  --status-danger-pill-bg: #fde8e8;
+  --status-danger-border: #dc2626;
+  --status-danger-text: #991b1b;
+
+  --status-warning-solid: #d97706;
+  --status-warning-bg: #fffbeb;
+  --status-warning-border: #d97706;
+  --status-warning-text: #92400e;
+
+  --status-success-bg: #ecfdf5;
+  --status-success-border: #86efac;
+  --status-success-icon: #16a34a;
+  --status-success-text: #166534;
+
+  /* Spacing, Radii, Elevation & Touch Targets */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-pill: 9999px;
+
+  --shadow-card: 0 2px 8px rgba(35, 25, 27, 0.04);
+  --shadow-sheet: 0 -8px 32px rgba(35, 25, 27, 0.16);
+  --shadow-keypad: 0 3px 10px rgba(148, 63, 77, 0.08);
+
+  --touch-min: 48px;
+  --bottom-nav-height: 76px;
+  --app-max-width: 540px;
+
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-serif: 'Cormorant Garamond', Georgia, serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  min-height: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
