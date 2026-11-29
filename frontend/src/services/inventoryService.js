@@ -1,7 +1,8 @@
 import imageCompression from 'browser-image-compression';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { inventoryDb, buildSearchText } from '../db/inventoryDb';
-import { apiRequest } from './apiClient';
+import { apiRequest, isAuthenticated } from './apiClient';
+import { formatDateDMY, getCategoryLabel } from '../utils/formatters';
 
 const MAX_UPLOAD_BYTES = 150 * 1024;
 const SKIP_COMPRESS_BYTES = 45 * 1024;
@@ -37,6 +38,34 @@ function normalizePrice(value) {
   if (value === '' || value == null) return null;
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+function mapServerProductToLocal(dto) {
+  const record = {
+    id: dto.id,
+    brand: dto.brand ?? null,
+    name: dto.name,
+    category: dto.category,
+    perishable: Boolean(dto.perishable),
+    imageVersion: dto.imageVersion ?? null,
+    updatedAt: dto.updatedAt,
+    deletedAt: dto.deletedAt ?? null,
+    variants: (dto.variants || []).map((v) => ({
+      id: v.id,
+      label: v.label,
+      price: v.price,
+      bulkLabel: v.bulkLabel ?? null,
+      bulkPrice: v.bulkPrice ?? null,
+      expiryDate: v.expiryDate ?? null,
+      sortOrder: v.sortOrder ?? 0,
+      outOfStock: Boolean(v.outOfStock),
+      stockQuantity: v.stockQuantity ?? null,
+      updatedAt: v.updatedAt,
+      deletedAt: v.deletedAt ?? null,
+    })),
+  };
+  record.searchText = buildSearchText(record);
+  return record;
 }
 
 async function enqueueProductJob(productId, action, timestamp) {
@@ -173,6 +202,10 @@ export async function bulkUpdatePricesLocally(updates) {
           price: patch.price !== undefined ? (normalizePrice(patch.price) ?? v.price) : v.price,
           bulkLabel: patch.bulkLabel !== undefined ? normalizeOptionalString(patch.bulkLabel) : v.bulkLabel,
           bulkPrice: patch.bulkPrice !== undefined ? normalizePrice(patch.bulkPrice) : v.bulkPrice,
+          expiryDate:
+            patch.expiryDate !== undefined && product.perishable
+              ? normalizeOptionalString(patch.expiryDate)
+              : v.expiryDate,
           updatedAt: now,
         };
       });
@@ -190,6 +223,134 @@ export async function bulkUpdatePricesLocally(updates) {
   });
 
   notifyLocalMutation();
+}
+
+/**
+ * Desktop Bulk Price Editor commit handler:
+ * 1. Writes all edits immediately to IndexedDB for instant UI feedback.
+ * 2. When online and only price/bulkLabel/non-null bulkPrice fields changed,
+ *    calls PATCH /api/products/bulk-prices directly.
+ * 3. When offline, or when expiryDate / bulkPrice-clear edits are included,
+ *    enqueues into syncQueue so POST /api/sync/push persists all fields atomically.
+ */
+export async function submitBulkPriceUpdates(updates) {
+  if (!updates || updates.length === 0) {
+    return { mode: 'noop', updatedCount: 0 };
+  }
+
+  const now = new Date().toISOString();
+  const groupedByProduct = new Map();
+  let clearsExistingBulkPrice = false;
+  let includesExpiryChanges = false;
+
+  for (const item of updates) {
+    if (!groupedByProduct.has(item.productId)) {
+      groupedByProduct.set(item.productId, new Map());
+    }
+    groupedByProduct.get(item.productId).set(item.variantId, item);
+  }
+
+  const affectedProductIds = Array.from(groupedByProduct.keys());
+  const pendingJobs = await inventoryDb.syncQueue
+    .where('productId')
+    .anyOf(affectedProductIds)
+    .toArray();
+  const hasPendingConflicts = pendingJobs.length > 0;
+
+  await inventoryDb.transaction('rw', inventoryDb.products, async () => {
+    for (const [productId, variantMap] of groupedByProduct.entries()) {
+      const product = await inventoryDb.products.get(productId);
+      if (!product) continue;
+
+      const updatedVariants = product.variants.map((v) => {
+        const patch = variantMap.get(v.id);
+        if (!patch) return v;
+
+        const nextBulkPrice =
+          patch.bulkPrice !== undefined ? normalizePrice(patch.bulkPrice) : v.bulkPrice;
+        if (v.bulkPrice != null && nextBulkPrice == null) {
+          clearsExistingBulkPrice = true;
+        }
+
+        const nextExpiryDate =
+          patch.expiryDate !== undefined && product.perishable
+            ? normalizeOptionalString(patch.expiryDate)
+            : v.expiryDate;
+        if ((nextExpiryDate || null) !== (v.expiryDate || null)) {
+          includesExpiryChanges = true;
+        }
+
+        return {
+          ...v,
+          price: patch.price !== undefined ? (normalizePrice(patch.price) ?? v.price) : v.price,
+          bulkLabel:
+            patch.bulkLabel !== undefined ? normalizeOptionalString(patch.bulkLabel) : v.bulkLabel,
+          bulkPrice: nextBulkPrice,
+          expiryDate: nextExpiryDate,
+          updatedAt: now,
+        };
+      });
+
+      const updatedProduct = {
+        ...product,
+        updatedAt: now,
+        variants: updatedVariants,
+      };
+      updatedProduct.searchText = buildSearchText(updatedProduct);
+      await inventoryDb.products.put(updatedProduct);
+    }
+  });
+
+  if (
+    navigator.onLine &&
+    isAuthenticated() &&
+    !hasPendingConflicts &&
+    !clearsExistingBulkPrice &&
+    !includesExpiryChanges
+  ) {
+    try {
+      const apiPayload = {
+        updates: updates.map((u) => ({
+          variantId: u.variantId,
+          price: u.price !== undefined ? normalizePrice(u.price) : null,
+          bulkLabel: u.bulkLabel !== undefined ? (u.bulkLabel ?? '') : null,
+          bulkPrice: u.bulkPrice !== undefined ? normalizePrice(u.bulkPrice) : null,
+        })),
+      };
+
+      const response = await apiRequest('/api/products/bulk-prices', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(apiPayload),
+      });
+
+      const serverProducts = (response.products || []).map(mapServerProductToLocal);
+      await inventoryDb.transaction('rw', inventoryDb.products, async () => {
+        for (const serverProduct of serverProducts) {
+          await inventoryDb.products.put(serverProduct);
+        }
+      });
+
+      return {
+        mode: 'synced',
+        updatedCount: response.updatedVariants ?? updates.length,
+      };
+    } catch {
+      // Network error or cold-start failure: enqueue locally so SyncEngine retries automatically
+    }
+  }
+
+  await inventoryDb.transaction('rw', inventoryDb.syncQueue, async () => {
+    for (const productId of affectedProductIds) {
+      await enqueueProductJob(productId, 'UPSERT_PRODUCT', now);
+    }
+  });
+
+  notifyLocalMutation();
+  return {
+    mode: navigator.onLine && isAuthenticated() ? 'syncing' : 'queued',
+    updatedCount: updates.length,
+  };
 }
 
 export async function softDeleteProduct(productId) {
@@ -226,10 +387,6 @@ export async function softDeleteProduct(productId) {
   notifyLocalMutation();
 }
 
-/**
- * Compresses large photos once into a compact JPEG ArrayBuffer.
- * Never bloats photos that are already <= 45 KB or smaller than the re-encoded output.
- */
 export async function prepareProductImage(rawFile) {
   const originalSize = rawFile.size;
   const originalType = (rawFile.type || '').toLowerCase();
@@ -274,10 +431,6 @@ export async function prepareProductImage(rawFile) {
   };
 }
 
-/**
- * Stores raw ArrayBuffer bytes in IndexedDB (avoids Safari Private Mode Blob UnknownError)
- * and queues the upload for background sync.
- */
 export async function queueProductImageUpload(productId, preparedOrFile) {
   const prepared =
     preparedOrFile && preparedOrFile.bytes instanceof ArrayBuffer
@@ -408,6 +561,58 @@ export function useProducts({ search = '', category = 'ALL', brand = 'ALL' } = {
   }, [search, category, brand]);
 }
 
+export function useAllActiveVariantRows({ category = 'ALL', brand = 'ALL', keyword = '' } = {}) {
+  return useLiveQuery(async () => {
+    const all = await inventoryDb.products.toArray();
+    const terms = keyword.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = [];
+
+    for (const product of all) {
+      if (product.deletedAt) continue;
+      if (category !== 'ALL' && product.category !== category) continue;
+      if (brand !== 'ALL') {
+        if (brand === '__NONE__' && product.brand) continue;
+        if (brand !== '__NONE__' && (product.brand || '') !== brand) continue;
+      }
+
+      const activeVariants = (product.variants || [])
+        .filter((v) => !v.deletedAt)
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+
+      for (const variant of activeVariants) {
+        const haystack = `${product.brand || ''} ${product.name} ${variant.label} ${variant.bulkLabel || ''}`.toLowerCase();
+        if (terms.length > 0 && !terms.every((t) => haystack.includes(t))) {
+          continue;
+        }
+
+        rows.push({
+          productId: product.id,
+          variantId: variant.id,
+          brand: product.brand || '',
+          productName: product.name,
+          category: product.category,
+          perishable: Boolean(product.perishable),
+          variantLabel: variant.label,
+          price: variant.price,
+          bulkLabel: variant.bulkLabel || '',
+          bulkPrice: variant.bulkPrice,
+          expiryDate: variant.expiryDate || '',
+          outOfStock: Boolean(variant.outOfStock),
+          stockQuantity: variant.stockQuantity ?? null,
+          sortOrder: variant.sortOrder ?? 0,
+        });
+      }
+    }
+
+    return rows.sort(
+      (a, b) =>
+        a.productName.localeCompare(b.productName) ||
+        a.sortOrder - b.sortOrder ||
+        a.variantLabel.localeCompare(b.variantLabel)
+    );
+  }, [category, brand, keyword]);
+}
+
 export function useBrands() {
   return useLiveQuery(async () => {
     const all = await inventoryDb.products.toArray();
@@ -501,6 +706,131 @@ export function usePendingSyncCount() {
     ]);
     return productJobs + imageJobs;
   }, []);
+}
+
+function getTodayIsoStamp() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function triggerFileDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function escapeCsvCell(value) {
+  if (value == null) return '';
+  const str = String(value);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+async function getActiveCatalogSnapshot() {
+  const all = await inventoryDb.products.toArray();
+  return all
+    .filter((p) => !p.deletedAt)
+    .map((p) => ({
+      id: p.id,
+      brand: p.brand || null,
+      name: p.name,
+      category: p.category,
+      perishable: Boolean(p.perishable),
+      imageVersion: p.imageVersion ?? null,
+      updatedAt: p.updatedAt,
+      variants: (p.variants || [])
+        .filter((v) => !v.deletedAt)
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((v) => ({
+          id: v.id,
+          label: v.label,
+          price: v.price,
+          bulkLabel: v.bulkLabel || null,
+          bulkPrice: v.bulkPrice ?? null,
+          expiryDate: v.expiryDate || null,
+          outOfStock: Boolean(v.outOfStock),
+          stockQuantity: v.stockQuantity ?? null,
+          sortOrder: v.sortOrder ?? 0,
+          updatedAt: v.updatedAt,
+        })),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function exportCatalogAsJson() {
+  const products = await getActiveCatalogSnapshot();
+  const totalVariants = products.reduce((sum, p) => sum + p.variants.length, 0);
+
+  const payload = {
+    storeName: "Rose's Store",
+    exportedAt: new Date().toISOString(),
+    totalProducts: products.length,
+    totalVariants,
+    products,
+  };
+
+  const filename = `roses-store-backup-${getTodayIsoStamp()}.json`;
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  triggerFileDownload(blob, filename);
+  return { filename, totalProducts: products.length, totalVariants };
+}
+
+export async function exportCatalogAsCsv() {
+  const products = await getActiveCatalogSnapshot();
+  const header = [
+    'Brand',
+    'Product Name',
+    'Category',
+    'Perishable',
+    'Size / Flavor',
+    'Single Price (NGN)',
+    'Bulk Label',
+    'Bulk Price (NGN)',
+    'Expiry Date (dd/mm/yyyy)',
+    'Out of Stock',
+    'Stock Quantity',
+  ];
+
+  const rows = [header.map(escapeCsvCell).join(',')];
+  let totalVariants = 0;
+
+  for (const product of products) {
+    for (const variant of product.variants) {
+      totalVariants += 1;
+      const line = [
+        product.brand || '',
+        product.name,
+        getCategoryLabel(product.category),
+        product.perishable ? 'Yes' : 'No',
+        variant.label,
+        variant.price,
+        variant.bulkLabel || '',
+        variant.bulkPrice ?? '',
+        variant.expiryDate ? formatDateDMY(variant.expiryDate) : '',
+        variant.outOfStock ? 'Yes' : 'No',
+        variant.stockQuantity ?? '',
+      ];
+      rows.push(line.map(escapeCsvCell).join(','));
+    }
+  }
+
+  const filename = `roses-store-prices-${getTodayIsoStamp()}.csv`;
+  const csvContent = `\uFEFF${rows.join('\r\n')}`;
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
+  triggerFileDownload(blob, filename);
+  return { filename, totalProducts: products.length, totalVariants };
 }
 
 const CATEGORY_TITLES = {

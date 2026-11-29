@@ -6,6 +6,7 @@ import { registerMutationListener } from './inventoryService';
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const MUTATION_DEBOUNCE_MS = 1200;
+const DELTA_OVERLAP_MS = 5000;
 const RETRY_DELAYS_MS = [3000, 8000, 20000];
 const CURRENT_SYNC_SCHEMA_VERSION = 2;
 
@@ -217,9 +218,17 @@ async function pullServerDeltas() {
     inventoryDb.meta.get('syncSchemaVersion'),
   ]);
 
-  // Force one clean full pull whenever sync schema upgrades (e.g., V2 stock columns)
   const needsFullRefresh = schemaMeta?.value !== CURRENT_SYNC_SCHEMA_VERSION;
-  const since = needsFullRefresh ? null : lastSyncMeta?.value || null;
+
+  // Apply a 5-second safety overlap to prevent missing concurrent PostgreSQL commits
+  let since = null;
+  if (!needsFullRefresh && lastSyncMeta?.value) {
+    const parsedMs = Date.parse(lastSyncMeta.value);
+    since = Number.isFinite(parsedMs)
+      ? new Date(Math.max(0, parsedMs - DELTA_OVERLAP_MS)).toISOString()
+      : lastSyncMeta.value;
+  }
+
   const query = since ? `?since=${encodeURIComponent(since)}` : '';
 
   const pullResponse = await apiRequest(`/api/sync${query}`, { method: 'GET' });
