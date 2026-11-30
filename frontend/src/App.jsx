@@ -8,6 +8,7 @@ import {
   Tag,
 } from 'lucide-react';
 import PinUnlockScreen from './components/PinUnlockScreen';
+import PwaUpdateBanner from './components/PwaUpdateBanner';
 import QuickEditSheet from './components/QuickEditSheet';
 import SyncStatusPill from './components/SyncStatusPill';
 import BackupSettingsPage from './pages/BackupSettingsPage';
@@ -34,11 +35,19 @@ export default function App() {
 
   useEffect(() => {
     startSyncEngine();
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
     return subscribeAuthChange(setAuthed);
   }, []);
 
   if (!authed) {
-    return <PinUnlockScreen />;
+    return (
+      <>
+        <PinUnlockScreen />
+        <PwaUpdateBanner />
+      </>
+    );
   }
 
   function openNewItemForm() {
@@ -245,6 +254,8 @@ export default function App() {
           onEditFull={openEditItemForm}
         />
       )}
+
+      <PwaUpdateBanner />
     </div>
   );
 }

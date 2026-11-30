@@ -114,7 +114,8 @@ export default function BulkPriceEditorPage() {
   const tableRef = useRef(null);
 
   const brands = useBrands() ?? [];
-  const allRows = useAllActiveVariantRows() ?? [];
+  const rawAllRows = useAllActiveVariantRows();
+  const allRows = useMemo(() => rawAllRows ?? [], [rawAllRows]);
 
   const rows = useMemo(() => {
     const terms = keyword.trim().toLowerCase().split(/\s+/).filter(Boolean);

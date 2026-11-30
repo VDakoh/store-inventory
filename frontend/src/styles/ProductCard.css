@@ -134,7 +134,7 @@
 }
 
 .variant-line.is-out .variant-label {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   text-decoration: line-through;
 }
 

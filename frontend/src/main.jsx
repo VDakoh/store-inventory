@@ -9,7 +9,23 @@ import './styles/ExpiryTab.css';
 import './styles/Forms.css';
 import './styles/DateInput.css';
 import './styles/DesktopAdmin.css';
+import './styles/PwaBanner.css';
 import App from './App.jsx';
+
+const googleFontsLink = document.getElementById('google-fonts-css');
+if (googleFontsLink) {
+  if (googleFontsLink.sheet) {
+    googleFontsLink.media = 'all';
+  } else {
+    googleFontsLink.addEventListener(
+      'load',
+      () => {
+        googleFontsLink.media = 'all';
+      },
+      { once: true }
+    );
+  }
+}
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
