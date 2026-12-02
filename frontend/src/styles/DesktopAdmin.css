@@ -225,8 +225,10 @@
 
   .form-topbar {
     margin: 0 -32px var(--space-4);
-    padding: 20px 32px 14px;
-    background-color: var(--bg-surface);
+    padding: 18px 24px 14px;
+    border-radius: 0 0 20px 20px;
+    border-left: 1px solid rgba(255, 255, 255, 0.58);
+    border-right: 1px solid rgba(255, 255, 255, 0.58);
   }
 
   .sheet-backdrop {
