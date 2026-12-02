@@ -13,22 +13,22 @@
   gap: var(--space-2);
   margin: 0 calc(var(--space-4) * -1) var(--space-4);
   padding: calc(var(--space-3) + env(safe-area-inset-top, 0px)) var(--space-4) var(--space-3);
-  background-color: rgba(255, 250, 248, 0.32);
+  background-color: transparent;
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.56) 0%,
-    rgba(255, 250, 248, 0.24) 48%,
-    rgba(253, 236, 228, 0.16) 100%
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 252, 250, 0.12) 45%,
+    rgba(253, 236, 228, 0.08) 100%
   );
   background-clip: padding-box;
-  -webkit-backdrop-filter: blur(14px) saturate(190%) brightness(1.06);
-  backdrop-filter: blur(14px) saturate(190%) brightness(1.06);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.68);
+  -webkit-backdrop-filter: blur(5px) saturate(195%) brightness(1.06) contrast(1.03);
+  backdrop-filter: blur(5px) saturate(195%) brightness(1.06) contrast(1.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.78);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.82),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.34),
-    0 10px 28px -8px rgba(35, 25, 27, 0.1),
-    0 2px 8px rgba(35, 25, 27, 0.04);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.42),
+    0 8px 24px -10px rgba(35, 25, 27, 0.12),
+    0 1px 4px rgba(35, 25, 27, 0.04);
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -43,13 +43,15 @@
   min-height: 40px;
   padding: 0 14px 0 8px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, 0.82);
-  background-color: rgba(255, 255, 255, 0.44);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  background-color: transparent;
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.74) 0%,
-    rgba(255, 250, 248, 0.38) 100%
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 250, 248, 0.46) 100%
   );
+  -webkit-backdrop-filter: blur(8px) saturate(185%);
+  backdrop-filter: blur(8px) saturate(185%);
   color: var(--text-primary);
   font-size: 15px;
   font-weight: 700;
@@ -58,19 +60,19 @@
   gap: 2px;
   cursor: pointer;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -1px 0 rgba(201, 140, 124, 0.16),
-    0 2px 10px rgba(35, 25, 27, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(201, 140, 124, 0.18),
+    0 2px 10px rgba(35, 25, 27, 0.09);
   transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
 }
 
 .form-back-btn:hover {
-  background-color: rgba(255, 255, 255, 0.68);
-  border-color: rgba(255, 255, 255, 0.96);
+  background-color: rgba(255, 255, 255, 0.36);
+  border-color: rgba(255, 255, 255, 0.98);
 }
 
 .form-back-btn:active {
-  background-color: rgba(253, 236, 228, 0.78);
+  background-color: rgba(253, 236, 228, 0.65);
   transform: scale(0.96);
 }
 
@@ -83,7 +85,9 @@
   color: var(--text-primary);
   text-align: center;
   white-space: nowrap;
-  text-shadow: 0 1px 12px rgba(255, 255, 255, 0.85);
+  text-shadow:
+    0 1px 8px rgba(255, 255, 255, 0.95),
+    0 0 18px rgba(250, 246, 244, 0.9);
 }
 
 .form-card {

@@ -181,8 +181,7 @@
 
   /* Responsive upgrades for existing views on wide MacBook screens */
   .catalog-sticky-bar {
-    background-color: var(--bg-surface);
-    padding: 24px 32px 16px;
+    padding: 20px 32px 16px;
   }
 
   .catalog-list {
