@@ -7,7 +7,8 @@ import { registerMutationListener } from './inventoryService';
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const MUTATION_DEBOUNCE_MS = 1200;
 const DELTA_OVERLAP_MS = 5000;
-const RETRY_DELAYS_MS = [3000, 8000, 20000];
+const COLD_IDLE_THRESHOLD_MS = 10 * 60 * 1000;
+const RETRY_DELAYS_MS = [3000, 7000, 15000, 25000];
 const CURRENT_SYNC_SCHEMA_VERSION = 2;
 
 const state = {
@@ -15,6 +16,7 @@ const state = {
   lastError: null,
   isSyncing: false,
   retryAttempt: 0,
+  lastServerContactMs: 0,
   started: false,
 };
 
@@ -86,6 +88,19 @@ function fromServerProduct(dto) {
   };
   record.searchText = buildSearchText(record);
   return record;
+}
+
+/**
+ * Gracefully wakes sleeping free-tier containers (e.g. Render/Koyeb)
+ * via lightweight GET /api/health before sending authenticated sync payloads.
+ */
+async function wakeServerIfCold() {
+  const idleMs = Date.now() - state.lastServerContactMs;
+  if (state.lastServerContactMs > 0 && idleMs < COLD_IDLE_THRESHOLD_MS) {
+    return;
+  }
+  await apiRequest('/api/health', { method: 'GET' });
+  state.lastServerContactMs = Date.now();
 }
 
 async function pushQueuedProducts() {
@@ -310,10 +325,12 @@ export function runSync({ fromRetry = false } = {}) {
 
   inFlightPromise = (async () => {
     try {
+      await wakeServerIfCold();
       await pushQueuedProducts();
       await pushQueuedImages();
       await pullServerDeltas();
 
+      state.lastServerContactMs = Date.now();
       state.retryAttempt = 0;
       setState({ status: 'synced', lastError: null, isSyncing: false });
 
@@ -331,6 +348,7 @@ export function runSync({ fromRetry = false } = {}) {
       });
 
       if (!offlineNow && isRetryableError(err)) {
+        state.lastServerContactMs = 0;
         scheduleRetry();
       }
       return false;
