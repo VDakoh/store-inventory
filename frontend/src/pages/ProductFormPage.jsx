@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import DateInputDMY from '../components/DateInputDMY';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   ChevronLeft,
@@ -8,14 +7,16 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
+import ConfirmDialog from '../components/ConfirmDialog';
+import DateInputDMY from '../components/DateInputDMY';
 import {
   getProductImageBlob,
+  prepareProductImage,
   queueProductImageDelete,
   queueProductImageUpload,
   saveProduct,
   softDeleteProduct,
   useBrands,
-  prepareProductImage,
 } from '../services/inventoryService';
 import { FORM_CATEGORIES, formatBytesKB } from '../utils/formatters';
 
@@ -53,7 +54,33 @@ function detectDifferentExpiryDates(existingProduct) {
   return dates.size > 1;
 }
 
-export default function ProductFormPage({ existingProduct = null, onDone, onCancel }) {
+function serializeFormSnapshot(fields) {
+  return JSON.stringify({
+    name: fields.name,
+    brand: fields.brand,
+    category: fields.category,
+    perishable: Boolean(fields.perishable),
+    differentExpiries: Boolean(fields.differentExpiries),
+    sharedExpiryDate: fields.sharedExpiryDate,
+    variants: fields.variants.map((v) => ({
+      id: v.id || null,
+      label: v.label,
+      price: v.price,
+      bulkLabel: v.bulkLabel,
+      bulkPrice: v.bulkPrice,
+      expiryDate: v.expiryDate,
+      outOfStock: Boolean(v.outOfStock),
+      stockQuantity: v.stockQuantity,
+    })),
+  });
+}
+
+export default function ProductFormPage({
+  existingProduct = null,
+  onDone,
+  onCancel,
+  onDirtyChange,
+}) {
   const isEditing = Boolean(existingProduct);
   const existingBrands = useBrands() ?? [];
 
@@ -69,6 +96,18 @@ export default function ProductFormPage({ existingProduct = null, onDone, onCanc
   );
   const [variants, setVariants] = useState(() => buildInitialVariants(existingProduct));
 
+  const [initialSnapshot] = useState(() =>
+    serializeFormSnapshot({
+      name: existingProduct?.name || '',
+      brand: existingProduct?.brand || '',
+      category: existingProduct?.category || 'PROVISIONS',
+      perishable: Boolean(existingProduct?.perishable),
+      differentExpiries: detectDifferentExpiryDates(existingProduct),
+      sharedExpiryDate: existingProduct?.variants?.find((v) => v.expiryDate)?.expiryDate || '',
+      variants: buildInitialVariants(existingProduct),
+    })
+  );
+
   const [photoFile, setPhotoFile] = useState(null);
   const [photoRemoved, setPhotoRemoved] = useState(false);
   const [photoStatus, setPhotoStatus] = useState('');
@@ -78,9 +117,45 @@ export default function ProductFormPage({ existingProduct = null, onDone, onCanc
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
 
   const cameraInputRef = useRef(null);
   const galleryInputRef = useRef(null);
+
+  const isDirty = useMemo(() => {
+    if (photoFile != null || photoRemoved) return true;
+    const currentSnapshot = serializeFormSnapshot({
+      name,
+      brand,
+      category,
+      perishable,
+      differentExpiries,
+      sharedExpiryDate,
+      variants,
+    });
+    return currentSnapshot !== initialSnapshot;
+  }, [
+    name,
+    brand,
+    category,
+    perishable,
+    differentExpiries,
+    sharedExpiryDate,
+    variants,
+    photoFile,
+    photoRemoved,
+    initialSnapshot,
+  ]);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
 
   useEffect(() => {
     if (!existingProduct) return;
@@ -107,6 +182,21 @@ export default function ProductFormPage({ existingProduct = null, onDone, onCanc
 
   function sanitizeDigits(raw) {
     return raw.replace(/\D/g, '');
+  }
+
+  function handleRequestBack() {
+    if (saving) return;
+    if (isDirty) {
+      setShowDiscardConfirm(true);
+      return;
+    }
+    onCancel();
+  }
+
+  function handleConfirmDiscard() {
+    setShowDiscardConfirm(false);
+    onDirtyChange?.(false);
+    onCancel();
   }
 
   function updateVariant(index, field, value) {
@@ -151,36 +241,36 @@ export default function ProductFormPage({ existingProduct = null, onDone, onCanc
   }
 
   async function handlePhotoSelected(e) {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  setError('');
-  setCompressing(true);
-  setPhotoStatus('Optimizing photo...');
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    setCompressing(true);
+    setPhotoStatus('Optimizing photo...');
 
-  try {
-    const prepared = await prepareProductImage(file);
-    const previewBlob = new Blob([prepared.bytes], { type: prepared.contentType });
-    const nextUrl = URL.createObjectURL(previewBlob);
+    try {
+      const prepared = await prepareProductImage(file);
+      const previewBlob = new Blob([prepared.bytes], { type: prepared.contentType });
+      const nextUrl = URL.createObjectURL(previewBlob);
 
-    setPhotoPreviewUrl((oldUrl) => {
-      if (oldUrl) URL.revokeObjectURL(oldUrl);
-      return nextUrl;
-    });
-    setPhotoFile(prepared);
-    setPhotoRemoved(false);
-    setPhotoStatus(
-      prepared.wasCompressed
-        ? `Ready: ${formatBytesKB(prepared.originalSize)} → ${formatBytesKB(prepared.size)}`
-        : `Ready: ${formatBytesKB(prepared.size)} (already optimized)`
-    );
-  } catch (err) {
-    setPhotoStatus('');
-    setError(err.message || 'Could not process that photo. Try another image.');
-  } finally {
-    setCompressing(false);
-    e.target.value = '';
+      setPhotoPreviewUrl((oldUrl) => {
+        if (oldUrl) URL.revokeObjectURL(oldUrl);
+        return nextUrl;
+      });
+      setPhotoFile(prepared);
+      setPhotoRemoved(false);
+      setPhotoStatus(
+        prepared.wasCompressed
+          ? `Ready: ${formatBytesKB(prepared.originalSize)} → ${formatBytesKB(prepared.size)}`
+          : `Ready: ${formatBytesKB(prepared.size)} (already optimized)`
+      );
+    } catch (err) {
+      setPhotoStatus('');
+      setError(err.message || 'Could not process that photo. Try another image.');
+    } finally {
+      setCompressing(false);
+      e.target.value = '';
+    }
   }
-}
 
   function handleRemovePhoto() {
     setPhotoPreviewUrl((oldUrl) => {
@@ -237,6 +327,7 @@ export default function ProductFormPage({ existingProduct = null, onDone, onCanc
         await queueProductImageDelete(saved.id);
       }
 
+      onDirtyChange?.(false);
       onDone();
     } catch (err) {
       setError(err.message || 'Could not save product.');
@@ -254,6 +345,7 @@ export default function ProductFormPage({ existingProduct = null, onDone, onCanc
     setSaving(true);
     try {
       await softDeleteProduct(existingProduct.id);
+      onDirtyChange?.(false);
       onDone();
     } finally {
       setSaving(false);
@@ -263,7 +355,7 @@ export default function ProductFormPage({ existingProduct = null, onDone, onCanc
   return (
     <section className="form-page">
       <div className="form-topbar">
-        <button type="button" className="form-back-btn" onClick={onCancel}>
+        <button type="button" className="form-back-btn" onClick={handleRequestBack}>
           <ChevronLeft size={22} />
           <span>Back</span>
         </button>
@@ -606,6 +698,21 @@ export default function ProductFormPage({ existingProduct = null, onDone, onCanc
           </button>
         )}
       </form>
+
+      {showDiscardConfirm && (
+        <ConfirmDialog
+          title={isEditing ? 'Discard changes?' : 'Discard new item?'}
+          message={
+            isEditing
+              ? `You have unsaved edits to ${existingProduct.name}. Leaving now will revert your changes.`
+              : 'You have started filling out this item. Leaving now will clear everything you entered.'
+          }
+          confirmLabel={isEditing ? 'Discard Changes' : 'Discard Item'}
+          cancelLabel="Keep Editing"
+          onConfirm={handleConfirmDiscard}
+          onCancel={() => setShowDiscardConfirm(false)}
+        />
+      )}
     </section>
   );
 }

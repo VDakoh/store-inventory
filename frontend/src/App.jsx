@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   ClipboardList,
@@ -7,6 +7,7 @@ import {
   Plus,
   Tag,
 } from 'lucide-react';
+import ConfirmDialog from './components/ConfirmDialog';
 import PinUnlockScreen from './components/PinUnlockScreen';
 import PwaUpdateBanner from './components/PwaUpdateBanner';
 import QuickEditSheet from './components/QuickEditSheet';
@@ -29,9 +30,16 @@ export default function App() {
   const [activeView, setActiveView] = useState('items'); // 'items' | 'bulk' | 'expiring' | 'restock' | 'backup' | 'form'
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [editingProduct, setEditingProduct] = useState(null);
+  const [formIsDirty, setFormIsDirty] = useState(false);
+  const [pendingNav, setPendingNav] = useState(null);
+
+  const shellRef = useRef(null);
+  const workspaceRef = useRef(null);
+  const mainRef = useRef(null);
 
   const urgentExpiring14d = useExpiringVariants(14) ?? [];
   const outOfStockItems = useOutOfStockVariants() ?? [];
+  const editingProductId = editingProduct?.id ?? null;
 
   useEffect(() => {
     startSyncEngine();
@@ -40,6 +48,22 @@ export default function App() {
     }
     return subscribeAuthChange(setAuthed);
   }, []);
+
+  // Reset window and any inner scroll container to top on page navigation
+  useEffect(() => {
+    const resetScroll = () => {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      if (shellRef.current) shellRef.current.scrollTop = 0;
+      if (workspaceRef.current) workspaceRef.current.scrollTop = 0;
+      if (mainRef.current) mainRef.current.scrollTop = 0;
+    };
+
+    resetScroll();
+    const frameId = window.requestAnimationFrame(resetScroll);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [activeView, editingProductId]);
 
   if (!authed) {
     return (
@@ -50,10 +74,29 @@ export default function App() {
     );
   }
 
+  function runWithFormGuard(action) {
+    if (activeView === 'form' && formIsDirty) {
+      setPendingNav({ run: action });
+      return;
+    }
+    action();
+  }
+
+  function navigateToView(nextView) {
+    if (nextView === activeView) return;
+    runWithFormGuard(() => {
+      setEditingProduct(null);
+      setActiveView(nextView);
+    });
+  }
+
   function openNewItemForm() {
-    setSelectedProduct(null);
-    setEditingProduct(null);
-    setActiveView('form');
+    if (activeView === 'form' && !editingProduct) return;
+    runWithFormGuard(() => {
+      setSelectedProduct(null);
+      setEditingProduct(null);
+      setActiveView('form');
+    });
   }
 
   function openEditItemForm(product) {
@@ -63,17 +106,31 @@ export default function App() {
   }
 
   function closeForm() {
+    setFormIsDirty(false);
     setEditingProduct(null);
     setActiveView('items');
   }
 
+  function handleConfirmPendingNav() {
+    const action = pendingNav?.run;
+    setPendingNav(null);
+    setFormIsDirty(false);
+    action?.();
+  }
+
+  const isEditingForm = Boolean(editingProduct);
+
   return (
-    <div className="app-shell">
+    <div ref={shellRef} className="app-shell">
       <aside className="desktop-sidebar" aria-label="Desktop navigation">
         <div className="sidebar-brand">
-          <div className="sidebar-monogram" aria-hidden="true">
-            R
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="Rose's Store logo"
+            className="sidebar-logo-img"
+            width="44"
+            height="44"
+          />
           <div className="sidebar-brand-text">
             <h1 className="sidebar-brand-name">Rose&apos;s Store</h1>
             <p className="sidebar-brand-sub">Admin Cockpit</p>
@@ -89,7 +146,7 @@ export default function App() {
           <button
             type="button"
             className={`sidebar-nav-item ${activeView === 'items' ? 'active' : ''}`}
-            onClick={() => setActiveView('items')}
+            onClick={() => navigateToView('items')}
           >
             <span className="sidebar-nav-label">
               <LayoutGrid size={18} />
@@ -100,7 +157,7 @@ export default function App() {
           <button
             type="button"
             className={`sidebar-nav-item ${activeView === 'bulk' ? 'active' : ''}`}
-            onClick={() => setActiveView('bulk')}
+            onClick={() => navigateToView('bulk')}
           >
             <span className="sidebar-nav-label">
               <Tag size={18} />
@@ -111,7 +168,7 @@ export default function App() {
           <button
             type="button"
             className={`sidebar-nav-item ${activeView === 'expiring' ? 'active' : ''}`}
-            onClick={() => setActiveView('expiring')}
+            onClick={() => navigateToView('expiring')}
           >
             <span className="sidebar-nav-label">
               <Bell size={18} />
@@ -127,7 +184,7 @@ export default function App() {
           <button
             type="button"
             className={`sidebar-nav-item ${activeView === 'restock' ? 'active' : ''}`}
-            onClick={() => setActiveView('restock')}
+            onClick={() => navigateToView('restock')}
           >
             <span className="sidebar-nav-label">
               <ClipboardList size={18} />
@@ -141,7 +198,7 @@ export default function App() {
           <button
             type="button"
             className={`sidebar-nav-item ${activeView === 'backup' ? 'active' : ''}`}
-            onClick={() => setActiveView('backup')}
+            onClick={() => navigateToView('backup')}
           >
             <span className="sidebar-nav-label">
               <Download size={18} />
@@ -155,16 +212,26 @@ export default function App() {
         </div>
       </aside>
 
-      <div className="desktop-workspace">
+      <div ref={workspaceRef} className="desktop-workspace">
         {activeView !== 'form' && (
           <header className="app-header">
-            <h1 className="app-brand-title">Rose&apos;s Store</h1>
+            <div className="app-brand">
+              <img
+                src="/favicon.svg"
+                alt=""
+                className="app-brand-logo"
+                width="30"
+                height="30"
+                aria-hidden="true"
+              />
+              <h1 className="app-brand-title">Rose&apos;s Store</h1>
+            </div>
 
             <div className="app-header-actions">
               <button
                 type="button"
                 className={`header-restock-btn ${activeView === 'restock' ? 'active' : ''}`}
-                onClick={() => setActiveView(activeView === 'restock' ? 'items' : 'restock')}
+                onClick={() => navigateToView(activeView === 'restock' ? 'items' : 'restock')}
                 aria-label="Open Market Restock List"
               >
                 <ClipboardList size={16} />
@@ -181,7 +248,10 @@ export default function App() {
           </header>
         )}
 
-        <main className={`app-main ${activeView === 'form' ? 'no-bottom-nav' : ''}`}>
+        <main
+          ref={mainRef}
+          className={`app-main ${activeView === 'form' ? 'no-bottom-nav' : ''}`}
+        >
           {activeView === 'items' && (
             <CatalogPage
               onSelectProduct={setSelectedProduct}
@@ -203,6 +273,7 @@ export default function App() {
               existingProduct={editingProduct}
               onDone={closeForm}
               onCancel={closeForm}
+              onDirtyChange={setFormIsDirty}
             />
           )}
         </main>
@@ -212,7 +283,7 @@ export default function App() {
             <button
               type="button"
               className={`nav-tab ${activeView === 'items' ? 'active' : ''}`}
-              onClick={() => setActiveView('items')}
+              onClick={() => navigateToView('items')}
             >
               <span className="nav-icon-wrap">
                 <LayoutGrid size={22} />
@@ -223,7 +294,7 @@ export default function App() {
             <button
               type="button"
               className={`nav-tab ${activeView === 'expiring' ? 'active' : ''}`}
-              onClick={() => setActiveView('expiring')}
+              onClick={() => navigateToView('expiring')}
             >
               <span className="nav-icon-wrap">
                 <Bell size={22} />
@@ -252,6 +323,21 @@ export default function App() {
           product={selectedProduct}
           onClose={() => setSelectedProduct(null)}
           onEditFull={openEditItemForm}
+        />
+      )}
+
+      {pendingNav && (
+        <ConfirmDialog
+          title={isEditingForm ? 'Discard changes?' : 'Discard new item?'}
+          message={
+            isEditingForm
+              ? `You have unsaved edits to ${editingProduct.name}. Leaving now will revert your changes.`
+              : 'You have started filling out this item. Leaving now will clear everything you entered.'
+          }
+          confirmLabel={isEditingForm ? 'Discard Changes' : 'Discard Item'}
+          cancelLabel="Keep Editing"
+          onConfirm={handleConfirmPendingNav}
+          onCancel={() => setPendingNav(null)}
         />
       )}
 

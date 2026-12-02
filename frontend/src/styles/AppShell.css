@@ -18,9 +18,26 @@
   background-color: var(--bg-canvas);
 }
 
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.app-brand-logo {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  display: block;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
 .app-brand-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--text-primary);
@@ -228,14 +245,15 @@
   background: radial-gradient(circle at 50% 18%, var(--accent-lilac-bg) 0%, var(--bg-canvas) 55%);
 }
 
-.pin-monogram {
-  font-family: var(--font-serif);
-  font-size: 68px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.06em;
-  color: var(--accent-primary);
-  margin-bottom: var(--space-2);
+.pin-logo {
+  width: 88px;
+  height: 88px;
+  border-radius: 24px;
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 8px 22px rgba(148, 63, 77, 0.14);
+  margin-bottom: var(--space-3);
+  display: block;
+  object-fit: cover;
 }
 
 .pin-subtitle {

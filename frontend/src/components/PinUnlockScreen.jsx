@@ -62,7 +62,13 @@ export default function PinUnlockScreen() {
 
   return (
     <main className="pin-screen">
-      <div className="pin-monogram" aria-hidden="true">RS</div>
+      <img
+        src="/favicon.svg"
+        alt="Rose's Store logo"
+        className="pin-logo"
+        width="88"
+        height="88"
+      />
       <p className="pin-subtitle">Enter Rose&apos;s Store PIN</p>
 
       <div className={`pin-dots ${shaking ? 'shake' : ''}`} aria-label={`${pin.length} of ${PIN_LENGTH} digits entered`}>

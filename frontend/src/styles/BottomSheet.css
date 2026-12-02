@@ -6,20 +6,45 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  overscroll-behavior-y: contain;
   z-index: 60;
+  transition: opacity 0.2s ease-in;
+}
+
+.sheet-backdrop.closing {
+  opacity: 0;
 }
 
 .sheet-panel {
   width: 100%;
   max-width: var(--app-max-width);
-  max-height: 88dvh;
+  max-height: 76dvh;
   background-color: var(--bg-surface);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  padding: 12px var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
+  padding: 0 var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
   box-shadow: var(--shadow-sheet);
   display: flex;
   flex-direction: column;
+  overscroll-behavior-y: contain;
   animation: sheet-slide-up 0.2s ease-out;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+@media (max-width: 1023px) {
+  .sheet-panel.is-multi-variant {
+    max-height: 65dvh;
+  }
+}
+
+.sheet-panel.dragging {
+  animation: none;
+  transition: none;
+}
+
+.sheet-panel.closing {
+  animation: none;
+  transition: transform 0.2s ease-in;
 }
 
 @keyframes sheet-slide-up {
@@ -27,29 +52,68 @@
   to { transform: translateY(0); opacity: 1; }
 }
 
+.sheet-drag-region {
+  margin: 0 calc(var(--space-5) * -1);
+  padding: 12px var(--space-5) var(--space-3);
+  touch-action: none;
+  overscroll-behavior-y: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  flex-shrink: 0;
+}
+
+.sheet-drag-region:active {
+  cursor: grabbing;
+}
+
+.sheet-handle-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 0 12px;
+}
+
 .sheet-handle {
-  width: 46px;
+  width: 56px;
   height: 5px;
   border-radius: var(--radius-pill);
-  background-color: var(--accent-handle);
-  margin: 0 auto var(--space-4);
+  background-color: #b37a6c;
+  margin: 12px auto var(--space-3);
   flex-shrink: 0;
+}
+
+.sheet-drag-region .sheet-handle {
+  margin: 0 auto;
 }
 
 .sheet-header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-3);
   flex-shrink: 0;
+}
+
+.sheet-drag-region .sheet-header {
+  margin-bottom: 0;
 }
 
 .sheet-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 800;
   color: var(--text-primary);
+  min-width: 0;
+  flex: 1;
+}
+
+.sheet-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
 }
 
 .sheet-edit-link {
@@ -63,10 +127,41 @@
   text-underline-offset: 4px;
   cursor: pointer;
   white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.sheet-close-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  background-color: var(--bg-peach-soft);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+
+.sheet-close-btn:hover {
+  background-color: var(--accent-primary-soft);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.sheet-close-btn:active {
+  background-color: var(--accent-primary-soft);
+  border-color: var(--accent-primary);
+  transform: scale(0.94);
 }
 
 .sheet-body {
   overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -229,4 +324,91 @@
   margin: 0;
   font-size: 15px;
   color: var(--text-secondary);
+}
+
+/* Reusable Discard / Confirmation Dialog */
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(35, 25, 27, 0.58);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  z-index: 95;
+}
+
+.confirm-card {
+  width: 100%;
+  max-width: 344px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  padding: var(--space-5);
+  box-shadow: 0 18px 44px rgba(35, 25, 27, 0.28);
+  text-align: center;
+}
+
+.confirm-icon-wrap {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background-color: var(--status-warning-bg);
+  border: 1px solid #fcd34d;
+  color: var(--status-warning-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: var(--space-3);
+}
+
+.confirm-title {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.confirm-message {
+  margin: 0 0 var(--space-5);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.confirm-btn-keep,
+.confirm-btn-discard {
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.confirm-btn-keep {
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.confirm-btn-keep:active {
+  background-color: var(--bg-surface-subtle);
+}
+
+.confirm-btn-discard {
+  border: none;
+  background-color: var(--status-danger-solid);
+  color: var(--text-inverse);
+}
+
+.confirm-btn-discard:active {
+  opacity: 0.9;
 }
